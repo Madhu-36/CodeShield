@@ -2,7 +2,7 @@ import os
 import json
 import hashlib
 import time
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional, Tuple
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
