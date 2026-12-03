@@ -3,7 +3,6 @@ import json
 from enum import Enum
 from pydantic import BaseModel
 from typing import Optional
-from openai import OpenAI
 
 class RiskTier(Enum):
     TIER_1 = 1  # Safe / Read-Only
@@ -40,6 +39,8 @@ class PolicyGate:
             
     @classmethod
     def _llm_classify(cls, command: str, api_key: str, base_url: Optional[str]) -> IntentAction:
+        from openai import OpenAI
+
         client = OpenAI(api_key=api_key, base_url=base_url)
         
         system_prompt = """
