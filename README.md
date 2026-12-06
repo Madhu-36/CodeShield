@@ -225,9 +225,9 @@ python cli.py console-ui
 
 ---
 
-## 🏢 Enterprise Module Architecture (37 Domains)
+## 🏢 Enterprise Module Architecture (40 Domains)
 
-CodeShield features 37 modular enterprise domains located in [`src/enterprise/`](src/enterprise/), each equipped with Pydantic validation schemas, dependency-injected interfaces, unit tests, and Architecture Decision Records (ADRs) in [`docs/architecture/`](docs/architecture/):
+CodeShield features 40 modular enterprise domains located in [`src/enterprise/`](src/enterprise/), each equipped with Pydantic validation schemas, dependency-injected interfaces, unit tests, and Architecture Decision Records (ADRs) in [`docs/architecture/`](docs/architecture/):
 
 1. **Aegis Auth:** Multi-factor role-based developer access control.
 2. **Aether Gateway:** Edge API gateway with GraphQL federation.
@@ -240,32 +240,36 @@ CodeShield features 37 modular enterprise domains located in [`src/enterprise/`]
 9. **Cipher Mesh:** Zero-knowledge payload encryption for remote commands.
 10. **Draco DLP:** Outbound secret, bearer header, and private-key redaction filter.
 11. **Fortress ZKP:** Zero-knowledge proof verification for developer identity.
-12. **Hydra Containment:** Multi-layered sub-process isolation and cgroups resource guards.
-13. **Hyperion Metrics:** Real-time telemetry aggregator with Prometheus exporter.
-14. **Kestrel Egress:** Outbound network egress policy and SSRF/CIDR sinkhole firewall.
-15. **Kronos Scheduler:** Deterministic task scheduling for background verification.
-16. **Matrix RateLimit:** Token-bucket rate limiter preventing agent command flooding.
-17. **Nebula Storage:** Decentralized immutable object storage layer for sandboxed data.
-18. **Nexus Router:** Dynamic policy routing engine for multi-agent clusters.
-19. **Oblivion Vault:** Zero-knowledge secret shielding and ephemeral memory scrubbing.
-20. **Omni Indexer:** High-throughput codebase token indexer.
-21. **Optics Telemetry:** Distributed tracing and OpenTelemetry span exporter.
-22. **Oracle Engine:** Deterministic rule evaluation engine.
-23. **Phoenix Recovery:** Transactional filesystem snapshot and rollback engine.
-24. **Plasma Compiler:** JIT byte-code caching for accelerated AST parsing.
-25. **Polaris Tracer:** Low-overhead syscall auditing and ring-buffer telemetry.
-26. **Pulsar Queue:** Zero-latency event streaming bus for asynchronous tasks.
-27. **Quantum AST:** High-performance Tree-Sitter syntax tree extraction engine.
-28. **Sentinel AI:** Anomaly detection engine flagging outlier command behaviors.
-29. **Solaris Engine:** Distributed consensus and node tracing engine.
-30. **Spectre Scanner:** Dynamic AST-level prompt-injection payload scanner.
-31. **Talon Guard:** Dependency supply-chain audit and typosquatting detector.
-32. **Titan Sandbox:** Isolated execution harness with memory and CPU cgroups.
-33. **Valkyrie Recovery:** Automated rollback engine reversing unauthorized filesystem mutations.
-34. **Vanguard Network:** Deep packet inspection for outbound network calls.
-35. **Veritas Provenance:** SLSA-style artifact digest attestation and tamper detection.
-36. **Vortex Sandbox:** WebAssembly deterministic execution engine with gas metering.
-37. **Warden RBAC:** Least-privilege agent capability scoping and path traversal firewall.
+12. **Glyph Sanitizer:** Unicode BiDi Trojan Source, zero-width, and homoglyph scanner.
+13. **Hydra Containment:** Multi-layered sub-process isolation and cgroups resource guards.
+14. **Hyperion Metrics:** Real-time telemetry aggregator with Prometheus exporter.
+15. **Kestrel Egress:** Outbound network egress policy and SSRF/CIDR sinkhole firewall.
+16. **Kronos Scheduler:** Deterministic task scheduling for background verification.
+17. **Matrix RateLimit:** Token-bucket rate limiter preventing agent command flooding.
+18. **Nebula Storage:** Decentralized immutable object storage layer for sandboxed data.
+19. **Nexus Router:** Dynamic policy routing engine for multi-agent clusters.
+20. **Oblivion Vault:** Zero-knowledge secret shielding and ephemeral memory scrubbing.
+21. **Omni Indexer:** High-throughput codebase token indexer.
+22. **Optics Telemetry:** Distributed tracing and OpenTelemetry span exporter.
+23. **Oracle Engine:** Deterministic rule evaluation engine.
+24. **Phoenix Recovery:** Transactional filesystem snapshot and rollback engine.
+25. **Plasma Compiler:** JIT byte-code caching for accelerated AST parsing.
+26. **Polaris Tracer:** Low-overhead syscall auditing and ring-buffer telemetry.
+27. **Pulsar Queue:** Zero-latency event streaming bus for asynchronous tasks.
+28. **Quantum AST:** High-performance Tree-Sitter syntax tree extraction engine.
+29. **Sentinel AI:** Anomaly detection engine flagging outlier command behaviors.
+30. **Siren Telemetry:** Sliding-window threat correlation and automated lockdown engine.
+31. **Solaris Engine:** Distributed consensus and node tracing engine.
+32. **Spectre Scanner:** Dynamic AST-level prompt-injection payload scanner.
+33. **Talon Guard:** Dependency supply-chain audit and typosquatting detector.
+34. **Titan Sandbox:** Isolated execution harness with memory and CPU cgroups.
+35. **Valkyrie Recovery:** Automated rollback engine reversing unauthorized filesystem mutations.
+36. **Vanguard Network:** Deep packet inspection for outbound network calls.
+37. **Vault Lease:** Time-boxed JIT ephemeral privilege elevation and revocation manager.
+38. **Veritas Provenance:** SLSA-style artifact digest attestation and tamper detection.
+39. **Vortex Sandbox:** WebAssembly deterministic execution engine with gas metering.
+40. **Warden RBAC:** Least-privilege agent capability scoping and path traversal firewall.
+
 ---
 
 ## 🚀 Installation & Quickstart Guide
@@ -296,7 +300,7 @@ CodeShield features 37 modular enterprise domains located in [`src/enterprise/`]
    ```bash
    python -m pytest tests/
    ```
-   *(All 63 unit tests across Enterprise Domains, Policy Gate, and Advanced Engines pass).*
+   *(All 75 unit tests across Enterprise Domains, Policy Gate, and Advanced Engines pass).*
 
 4. **Launch Live Demo:**
    ```bash
