@@ -24,9 +24,9 @@ jobs:
     - name: Install Enterprise Dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install typer rich pydantic tree-sitter tree-sitter-python fastapi uvicorn openai pytest
+        pip install typer rich pydantic tree-sitter tree-sitter-python fastapi uvicorn httpx openai pytest
 
-    - name: Run Unit Tests
+    - name: Run Unit & End-to-End Integration Tests
       run: |
         export PYTHONPATH=.
         pytest tests/
@@ -41,13 +41,15 @@ jobs:
         export PYTHONPATH=.
         python cli.py diff
 
-    - name: Probe Model Context Protocol (MCP) Server
+    - name: Probe Model Context Protocol (MCP) Server v2.5
       run: |
         export PYTHONPATH=.
         python -c "
         from src.mcp.server import CodeShieldMCPServer
         srv = CodeShieldMCPServer()
-        res = srv.handle_request({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'})
-        assert res['result']['serverInfo']['name'] == 'codeshield-mcp'
-        print('MCP Server verified successfully.')
+        init = srv.handle_request({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'})
+        tools = srv.handle_request({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'})
+        assert init['result']['serverInfo']['name'] == 'codeshield-mcp'
+        assert len(tools['result']['tools']) == 7
+        print('MCP Server v2.5 verified successfully (7 tools).')
         "
