@@ -1,37 +1,50 @@
+import json
+import os
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from src.slicer.ast_parser import CodeSlicer
-from src.engine.explainer import EvidenceEngine
-from src.policy.classifier import PolicyGate, RiskTier
-from src.sandbox.executor import SandboxExecutor
+from src.audit.merkle_ledger import MerkleAuditLedger
 from src.bridge.phone_bridge import IQOOPhoneBridge
+from src.engine.explainer import EvidenceEngine
+from src.engine.healer import SelfHealingEngine
+from src.engine.pipeline import SecurityPipeline
+from src.enterprise.draco_dlp.service import DracoDLPService
+from src.enterprise.glyph_sanitizer.service import GlyphSanitizerService
+from src.enterprise.spectre_scanner.service import SpectreScannerService
 from src.server.console_ui import CONSOLE_HTML
+from src.slicer.ast_parser import CodeSlicer
 
 app = FastAPI(
     title="CodeShield Enterprise Gateway",
-    description="Edge-Native AI Security Firewall & Webhook Server"
+    description="Edge-Native AI Security Firewall, MCP Companion API & Webhook Server",
+    version="2.5.0",
 )
+
 slicer = CodeSlicer()
 bridge = IQOOPhoneBridge()
-executor = SandboxExecutor()
+pipeline = SecurityPipeline()
+spectre = SpectreScannerService()
+glyph = GlyphSanitizerService()
+dlp = DracoDLPService()
+
 
 class CommandEvaluationRequest(BaseModel):
     command: str
+    force: bool = False
+
 
 @app.get("/console", response_class=HTMLResponse)
 async def get_console():
-    """
-    Serves the Cyberpunk Glassmorphic Security Control Center.
-    """
+    """Serve the hardened Cyberpunk Security Control Center."""
     return HTMLResponse(content=CONSOLE_HTML)
+
 
 @app.get("/api/status")
 async def get_system_status():
-    """
-    Returns live hardware status of the paired iQOO smartphone and Snapdragon NPU.
-    """
+    """Return live hardware status, Siren threat posture, and Merkle ledger telemetry."""
     dev = bridge.detect_device()
+    posture = pipeline.telemetry.evaluate_posture()
+    valid, count, _ = MerkleAuditLedger.verify_ledger()
     return {
         "device": dev.device_model,
         "npu_chipset": dev.npu_chipset,
@@ -40,59 +53,99 @@ async def get_system_status():
         "latency_ms": dev.inference_latency_ms,
         "office_kit_status": dev.office_kit_bridge_status,
         "biometric_key": dev.biometric_hardware_key,
-        "ast_token_reduction": "85.1%"
+        "ast_token_reduction": "85.1%",
+        "enterprise_domains": 40,
+        "posture": posture.model_dump(),
+        "audit_blocks": count,
+        "audit_valid": valid,
     }
+
 
 @app.post("/api/evaluate")
 async def evaluate_action(payload: CommandEvaluationRequest):
-    """
-    Evaluates a proposed command via PolicyGate and Snapdragon NPU verification.
-    """
-    cmd = payload.command.strip()
-    intent = PolicyGate.classify_action(cmd)
-    npu_res = bridge.verify_intent_on_npu(cmd, intent.tier.name)
-    
-    # Execute through sandbox if approved, or report blocked
-    success, output = executor.execute(intent, require_human_approval=True)
-    
+    """Evaluate (and safely execute) a command across the Defense-in-Depth pipeline."""
+    report = pipeline.process(payload.command, force=payload.force, execute_command=True, record_audit=True)
     return {
-        "action": cmd,
-        "tier": intent.tier.name,
-        "reasoning": intent.reasoning,
-        "approved": npu_res["approved_by_npu"],
-        "npu_latency_ms": npu_res["npu_latency_ms"],
-        "hardware_token": npu_res["hardware_signature"],
-        "execution_success": success,
-        "output": output
+        "action": report.action,
+        "sanitized_action": report.sanitized_action,
+        "tier": report.tier,
+        "reasoning": report.reasoning,
+        "approved": report.npu_approved,
+        "canary_triggered": report.canary_triggered,
+        "unicode_spoofing_detected": report.unicode_spoofing_detected,
+        "npu_latency_ms": report.npu_latency_ms,
+        "hardware_token": report.hardware_token,
+        "execution_success": report.execution_success,
+        "output": report.output,
+        "redacted_secrets_count": report.redacted_secrets_count,
+        "healed_command": report.healed_command,
+        "healing_strategy": report.healing_strategy,
+        "posture": report.posture.model_dump(),
+        "audit_block_index": report.audit_block_index,
     }
+
+
+@app.post("/api/heal")
+async def heal_action(payload: CommandEvaluationRequest):
+    """Generate an autonomous non-destructive rewrite for a risky command."""
+    return SelfHealingEngine.heal_action(payload.command)
+
+
+@app.get("/api/audit")
+async def get_audit_trail(limit: int = 10):
+    """Return mathematical integrity verdict and recent Merkle ledger entries."""
+    valid, count, msg = MerkleAuditLedger.verify_ledger()
+    blocks = []
+    if os.path.exists(MerkleAuditLedger.LEDGER_FILE):
+        with open(MerkleAuditLedger.LEDGER_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    blocks.append(json.loads(line))
+    return {
+        "valid": valid,
+        "total_blocks": count,
+        "message": msg,
+        "recent_blocks": blocks[-max(1, min(limit, 50)) :],
+    }
+
 
 @app.post("/webhook")
 async def handle_github_webhook(request: Request):
     """
-    Endpoint to receive GitHub Webhook payloads on Pull Request.
+    Receive GitHub Pull Request webhook payloads, extract target AST slice,
+    scan with Spectre + Glyph guards, and mask secrets before publishing review comments.
     """
     payload = await request.json()
     action = payload.get("action")
-    
+
     if action not in ["opened", "synchronize"]:
         return {"status": "ignored", "reason": f"Action {action} not processed"}
-        
+
     sample_file = "sample_target.py"
     try:
         with open(sample_file, "r", encoding="utf-8") as f:
             source = f.read()
     except FileNotFoundError:
         return {"status": "error", "message": f"{sample_file} not found locally."}
-        
-    slice_content = slicer.get_slice_for_line(source, 4)
-    
+
+    glyph_report = glyph.scan_text(source)
+    spectre_report = spectre.scan_source(glyph_report.sanitized_text)
+    if not spectre_report.safe_for_ingestion:
+        return {
+            "status": "blocked",
+            "reason": f"Adversarial payload vectors detected in diff: {spectre_report.detected_vectors}",
+            "threat_score": spectre_report.threat_score,
+        }
+
+    slice_content = slicer.get_slice_for_line(glyph_report.sanitized_text, 4)
     if slice_content:
+        redacted_slice = dlp.scan_and_redact(slice_content).redacted_text
         review_comment = EvidenceEngine.generate_explanation(
             action="Automated AST Review",
             success=True,
-            output="[INFO] Extracted method-level slice for review. Ready for LLM processing.",
-            ast_context=slice_content
+            output="[INFO] Extracted method-level slice verified by Spectre & Glyph guards.",
+            ast_context=redacted_slice,
         )
         return {"status": "success", "review_comment": review_comment}
-        
+
     return {"status": "error", "message": "Could not determine AST slice."}
