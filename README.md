@@ -140,8 +140,12 @@ CodeShield does not just reject bad commands; it automatically repairs them into
 
 | Command | Syntax | Description |
 | :--- | :--- | :--- |
-| **Execute** | `python cli.py execute "<cmd>"` | Evaluates intent and safely executes command through policy gate and sandbox. |
+| **Execute** | `python cli.py execute "<cmd>"` | Evaluates via Canary, Unicode, PolicyGate, DLP, Self-Healing & Merkle Audit. |
 | **Self-Heal** | `python cli.py heal "<cmd>"` | Reconstructs destructive commands into safe, non-destructive equivalents. |
+| **Verify Pkg** | `python cli.py verify-pkg "<spec>"` | Audits PyPI/npm packages with Talon Guard for typosquatting & blocklists. |
+| **Check URL** | `python cli.py check-url "<url>"` | Inspects outbound URLs with Kestrel Egress for SSRF & private CIDRs. |
+| **Redact DLP** | `python cli.py redact "<text>"` | Masks secrets, bearer tokens, and PEM keys via Draco DLP. |
+| **Posture** | `python cli.py posture` | Displays Siren Telemetry threat escalation thresholds and live posture. |
 | **Audit Log** | `python cli.py audit` | Inspects recent cryptographic blocks in the Merkle audit ledger. |
 | **Audit Verify**| `python cli.py audit-verify` | Mathematically validates the complete hash chain from Genesis to HEAD. |
 | **Canary Trap** | `python cli.py canary` | Displays active synthetic honeytokens and prompt injection defense status. |
@@ -159,9 +163,9 @@ CodeShield does not just reject bad commands; it automatically repairs them into
 
 ---
 
-## 🔌 Model Context Protocol (MCP) Integration
+## 🔌 Model Context Protocol (MCP) Integration (v2.5)
 
-CodeShield provides native **MCP 2.0 stdio compliance** for modern AI coding IDEs (Cursor, Claude Code, Windsurf, Zed, Claude Desktop).
+CodeShield provides native **MCP JSON-RPC 2.0 stdio compliance** (`serverInfo.version = 2.5.0`) for modern AI coding IDEs (Cursor, Claude Code, Windsurf, Zed, Claude Desktop).
 
 ### Setup in Cursor / Claude Desktop
 Add CodeShield to your `claude_desktop_config.json` or Cursor Settings:
@@ -179,11 +183,14 @@ Add CodeShield to your `claude_desktop_config.json` or Cursor Settings:
 }
 ```
 
-### Exposed MCP Tools
-1. `codeshield_verify_action`: Validates proposed commands against the Multi-Tier Policy Gate and Snapdragon NPU.
-2. `codeshield_slice_context`: Extracts precise AST method context for prompts.
+### Exposed MCP Tools (7 Tools)
+1. `codeshield_verify_action`: Validates proposed commands against Canary, Unicode, Policy Gate, SSRF, supply-chain checks, and NPU verification.
+2. `codeshield_slice_context`: Extracts precise AST method context confined strictly within the workspace by Warden RBAC.
 3. `codeshield_npu_status`: Returns live iQOO phone telemetry and DSP status.
-4. `codeshield_execute_sandboxed`: Runs commands inside isolated process jails.
+4. `codeshield_execute_sandboxed`: Runs verified Tier 1/2 actions inside isolated process jails with Draco DLP redaction and Merkle logging.
+5. `codeshield_heal_action`: Rewrites destructive commands into non-destructive equivalents.
+6. `codeshield_redact_output`: Scrubs secrets, bearer headers, and PEM blocks from text.
+7. `codeshield_posture_status`: Reports Siren threat posture and cryptographic Merkle audit ledger integrity.
 
 ---
 
@@ -194,10 +201,11 @@ Launch the browser control center with a single command:
 python cli.py console-ui
 ```
 * **Interactive URL:** `http://127.0.0.1:8000/console`
+* **API Endpoints:** `/api/status`, `/api/evaluate`, `/api/heal`, `/api/audit`, `/webhook`
 * **Features:**
-  * **Interactive Command Playground:** Test any command in real time; watch the on-device NPU flag, grade, and explain the action.
-  * **Hardware Radar:** Live status for **iQOO 12 Pro**, Qualcomm Hexagon DSP clock, and P2P Office Kit link.
-  * **Real-Time Stream:** Dynamic log of intercepted actions stamped with cryptographic hardware tokens.
+  * **Interactive Command Playground:** Test commands in real time across SSRF, typosquatting, RCE pipes, and Tier 1–3 gates with XSS-safe rendering.
+  * **One-Click Auto-Heal Remediation:** Surfaces reversible self-healed commands directly in the UI whenever a dangerous command is blocked.
+  * **Live Posture & Audit Telemetry:** Live Siren workstation posture indicator (`NOMINAL` / `ELEVATED` / `LOCKDOWN`) and cryptographic Merkle block counter.
 
 ---
 
@@ -300,7 +308,7 @@ CodeShield features 40 modular enterprise domains located in [`src/enterprise/`]
    ```bash
    python -m pytest tests/
    ```
-   *(All 75 unit tests across Enterprise Domains, Policy Gate, and Advanced Engines pass).*
+   *(All 80 unit and end-to-end integration tests across Enterprise Domains, Policy Gate, Pipeline, MCP, and FastAPI pass).*
 
 4. **Launch Live Demo:**
    ```bash
