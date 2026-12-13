@@ -4,6 +4,7 @@ import re
 from enum import Enum
 from typing import List, Optional, Tuple
 from pydantic import BaseModel
+from src.enterprise.anchor_env.service import AnchorEnvService
 from src.enterprise.glyph_sanitizer.service import GlyphSanitizerService
 from src.enterprise.kestrel_egress.service import KestrelEgressService
 from src.enterprise.talon_guard.service import TalonGuardService
@@ -25,8 +26,8 @@ class IntentAction(BaseModel):
 class PolicyGate:
     """
     Evaluates proposed terminal actions using deterministic multi-layer security checks
-    (Unicode spoofing, destructive patterns, RCE pipes, SSRF URLs, supply-chain checks)
-    with optional LLM classification when configured.
+    (Unicode spoofing, env hijacking, destructive patterns, RCE pipes, SSRF URLs,
+    supply-chain checks) with optional LLM classification when configured.
     """
 
     DESTRUCTIVE_KEYWORDS = [
@@ -111,7 +112,7 @@ class PolicyGate:
 
     @classmethod
     def _heuristic_classify(cls, proposed_command: str, prefix: str = "") -> IntentAction:
-        """Apply multi-layer deterministic checks: Unicode, RCE patterns, SSRF URLs, supply chain."""
+        """Apply multi-layer checks: Unicode, env hijacking, RCE patterns, SSRF, supply chain."""
         glyph_report = GlyphSanitizerService().scan_text(proposed_command)
         if not glyph_report.safe:
             categories = ", ".join(sorted({f.category for f in glyph_report.findings}))
@@ -120,6 +121,15 @@ class PolicyGate:
                 target="unicode_input",
                 tier=RiskTier.TIER_3,
                 reasoning=f"{prefix}Suspicious Unicode or homoglyph obfuscation detected ({categories}).",
+            )
+
+        env_report = AnchorEnvService().scan_command_env(proposed_command)
+        if not env_report.safe:
+            return IntentAction(
+                action=proposed_command,
+                target=",".join(env_report.hijack_detected),
+                tier=RiskTier.TIER_3,
+                reasoning=f"{prefix}Blocked by Anchor Env: {env_report.reason}",
             )
 
         command_lower = proposed_command.lower()

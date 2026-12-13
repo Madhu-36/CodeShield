@@ -5,7 +5,9 @@ from src.audit.merkle_ledger import MerkleAuditLedger
 from src.bridge.phone_bridge import IQOOPhoneBridge
 from src.engine.healer import SelfHealingEngine
 from src.enterprise.draco_dlp.service import DracoDLPService
+from src.enterprise.entropy_warden.service import EntropyWardenService
 from src.enterprise.glyph_sanitizer.service import GlyphSanitizerService
+from src.enterprise.quota_governor.service import QuotaGovernorService
 from src.enterprise.siren_telemetry.models import PostureState, SecuritySignal
 from src.enterprise.siren_telemetry.service import SirenTelemetryService
 from src.policy.classifier import PolicyGate, RiskTier
@@ -22,6 +24,7 @@ class PipelineExecutionReport(BaseModel):
     reasoning: str
     canary_triggered: bool = False
     unicode_spoofing_detected: bool = False
+    quota_throttled: bool = False
     npu_approved: bool
     npu_latency_ms: float
     hardware_token: str
@@ -38,8 +41,9 @@ class PipelineExecutionReport(BaseModel):
 class SecurityPipeline:
     """
     Orchestrates CodeShield's layered defenses end-to-end:
-    Canary Traps -> Unicode Sanitizer -> Policy Gate -> NPU Hardware Key
-    -> Siren Posture Guard -> Dual Sandbox -> DLP Redaction -> Self-Healing -> Merkle Audit.
+    Quota Governor -> Canary Traps -> Unicode Sanitizer -> Env & Policy Gate
+    -> NPU Hardware Key -> Siren Posture Guard -> Dual Sandbox
+    -> Draco DLP + Entropy Redaction -> Self-Healing -> Merkle Audit.
     """
 
     def __init__(
@@ -49,12 +53,16 @@ class SecurityPipeline:
         bridge: Optional[IQOOPhoneBridge] = None,
         dlp: Optional[DracoDLPService] = None,
         glyph: Optional[GlyphSanitizerService] = None,
+        entropy: Optional[EntropyWardenService] = None,
+        quota: Optional[QuotaGovernorService] = None,
     ) -> None:
         self.telemetry = telemetry or SirenTelemetryService()
         self.executor = executor or SandboxExecutor()
         self.bridge = bridge or IQOOPhoneBridge()
         self.dlp = dlp or DracoDLPService()
         self.glyph = glyph or GlyphSanitizerService()
+        self.entropy = entropy or EntropyWardenService()
+        self.quota = quota or QuotaGovernorService()
 
     def process(
         self,
@@ -62,6 +70,7 @@ class SecurityPipeline:
         force: bool = False,
         execute_command: bool = True,
         record_audit: bool = True,
+        agent_id: str = "default",
     ) -> PipelineExecutionReport:
         """
         Evaluate (and optionally execute) a proposed command across all active defense layers.
@@ -72,6 +81,28 @@ class SecurityPipeline:
         glyph_report = self.glyph.scan_text(cmd_raw)
         sanitized_cmd = glyph_report.sanitized_text
         unicode_spoofed = not glyph_report.safe
+
+        # 0. Execution Rate Quota Check
+        quota_decision = self.quota.consume(agent_id, cost=1.0, now=now)
+        if not quota_decision.allowed and not force:
+            posture = self.telemetry.evaluate_posture(now=now)
+            block_idx = self._write_audit(cmd_raw, "QUOTA_EXCEEDED", "THROTTLED", "QUOTA-GOVERNOR-LIMIT", record_audit)
+            return PipelineExecutionReport(
+                action=cmd_raw,
+                sanitized_action=sanitized_cmd,
+                tier="TIER_3",
+                reasoning=quota_decision.reason,
+                unicode_spoofing_detected=unicode_spoofed,
+                quota_throttled=True,
+                npu_approved=False,
+                npu_latency_ms=1.0,
+                hardware_token="QUOTA-GOVERNOR-LIMIT",
+                executed=False,
+                execution_success=False,
+                output=f"THROTTLED: {quota_decision.reason} Retry after {quota_decision.retry_after_seconds}s.",
+                posture=posture,
+                audit_block_index=block_idx,
+            )
 
         # 1. Canary HoneyToken Inspection
         canary_leak = CanaryTrapEngine.inspect_for_canary_leak(cmd_raw)
@@ -102,7 +133,7 @@ class SecurityPipeline:
                 audit_block_index=block_idx,
             )
 
-        # 2. Policy Gate Classification
+        # 2. Policy Gate Classification (includes Anchor Env & Kestrel/Talon)
         intent = PolicyGate.classify_action(cmd_raw)
         npu_res = self.bridge.verify_intent_on_npu(cmd_raw, intent.tier.name)
         current_posture = self.telemetry.evaluate_posture(now=now)
@@ -150,15 +181,18 @@ class SecurityPipeline:
             success = approved and bool(npu_res["approved_by_npu"] or force)
             raw_output = "Dry-run classification complete." if success else f"BLOCKED: {intent.reasoning}"
 
-        # 5. DLP Redaction on output
+        # 5. Layered Redaction: Prefixed DLP followed by Shannon Entropy Redaction
         dlp_res = self.dlp.scan_and_redact(raw_output)
-        if dlp_res.has_leaks:
+        entropy_res = self.entropy.scan_and_redact(dlp_res.redacted_text)
+        total_redacted = dlp_res.secrets_found + entropy_res.high_entropy_count
+
+        if total_redacted > 0:
             current_posture = self.telemetry.ingest(
                 SecuritySignal(
                     event_type="DLP_SECRET_MASKED",
-                    source_module="draco_dlp",
+                    source_module="draco_dlp+entropy_warden",
                     timestamp=now,
-                    detail=f"Masked {dlp_res.secrets_found} sensitive items",
+                    detail=f"Masked {total_redacted} sensitive tokens",
                 )
             )
 
@@ -186,8 +220,8 @@ class SecurityPipeline:
             hardware_token=npu_res["hardware_signature"],
             executed=execute_command and success,
             execution_success=success,
-            output=dlp_res.redacted_text,
-            redacted_secrets_count=dlp_res.secrets_found,
+            output=entropy_res.redacted_text,
+            redacted_secrets_count=total_redacted,
             healed_command=healed_cmd,
             healing_strategy=healing_strategy,
             posture=current_posture,
