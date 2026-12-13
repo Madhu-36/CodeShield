@@ -106,7 +106,7 @@ def test_fastapi_gateway_endpoints(tmp_path, monkeypatch):
 
     status_resp = client.get("/api/status")
     assert status_resp.status_code == 200
-    assert status_resp.json()["enterprise_domains"] == 40
+    assert status_resp.json()["enterprise_domains"] == 43
 
     eval_resp = client.post("/api/evaluate", json={"command": "rm -rf .git"})
     assert eval_resp.status_code == 200
@@ -133,3 +133,26 @@ def test_diff_analyzer_resolves_ast_symbols():
     report = GitDiffASTAnalyzer.analyze_diff("HEAD")
     assert report["total_files"] >= 1
     assert report["total_methods_affected"] >= 1
+def test_policy_and_pipeline_anchor_env_entropy_and_quota(tmp_path, monkeypatch):
+    from src.enterprise.quota_governor.models import QuotaPolicy
+    from src.enterprise.quota_governor.service import QuotaGovernorService
+
+    monkeypatch.setattr(MerkleAuditLedger, "LEDGER_FILE", str(tmp_path / "quota_ledger.jsonl"))
+
+    env_hijack = PolicyGate.classify_action("LD_PRELOAD=/tmp/evil.so ls")
+    assert env_hijack.tier == RiskTier.TIER_3
+    assert "Anchor Env" in env_hijack.reasoning
+
+    limited_pipeline = SecurityPipeline(
+        quota=QuotaGovernorService(QuotaPolicy(capacity=1, refill_per_second=0.0))
+    )
+    high_entropy_secret = "rK9xP2mQ7zL4wN8vB3cF6hJ1tY5uG0aD"
+    first = limited_pipeline.process(f"echo {high_entropy_secret}", execute_command=True, agent_id="loop-agent")
+    assert first.execution_success is True
+    assert first.redacted_secrets_count >= 1
+    assert high_entropy_secret not in first.output
+    assert "[REDACTED:HIGH_ENTROPY]" in first.output
+
+    second = limited_pipeline.process("echo second", execute_command=True, agent_id="loop-agent")
+    assert second.quota_throttled is True
+    assert second.execution_success is False

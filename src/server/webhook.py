@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
@@ -54,7 +55,7 @@ async def get_system_status():
         "office_kit_status": dev.office_kit_bridge_status,
         "biometric_key": dev.biometric_hardware_key,
         "ast_token_reduction": "85.1%",
-        "enterprise_domains": 40,
+        "enterprise_domains": sum(1 for p in Path("src/enterprise").iterdir() if p.is_dir()),
         "posture": posture.model_dump(),
         "audit_blocks": count,
         "audit_valid": valid,
