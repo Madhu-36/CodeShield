@@ -144,6 +144,7 @@ CodeShield does not just reject bad commands; it automatically repairs them into
 | **Self-Heal** | `python cli.py heal "<cmd>"` | Reconstructs destructive commands into safe, non-destructive equivalents. |
 | **Verify Pkg** | `python cli.py verify-pkg "<spec>"` | Audits PyPI/npm packages with Talon Guard for typosquatting & blocklists. |
 | **Check URL** | `python cli.py check-url "<url>"` | Inspects outbound URLs with Kestrel Egress for SSRF & private CIDRs. |
+| **Scan Python AST** | `python cli.py scan-py "<code>"` | Inspects inline Python with Lynx AST Policy for unsafe sinks. |
 | **Redact DLP** | `python cli.py redact "<text>"` | Masks secrets, bearer tokens, and PEM keys via Draco DLP. |
 | **Posture** | `python cli.py posture` | Displays Siren Telemetry threat escalation thresholds and live posture. |
 | **Audit Log** | `python cli.py audit` | Inspects recent cryptographic blocks in the Merkle audit ledger. |
@@ -233,9 +234,9 @@ python cli.py console-ui
 
 ---
 
-## 🏢 Enterprise Module Architecture (43 Domains)
+## 🏢 Enterprise Module Architecture (46 Domains)
 
-CodeShield features 43 modular enterprise domains located in [`src/enterprise/`](src/enterprise/), each equipped with Pydantic validation schemas, dependency-injected interfaces, unit tests, and Architecture Decision Records (ADRs) in [`docs/architecture/`](docs/architecture/):
+CodeShield features 46 modular enterprise domains located in [`src/enterprise/`](src/enterprise/), each equipped with Pydantic validation schemas, dependency-injected interfaces, unit tests, and Architecture Decision Records (ADRs) in [`docs/architecture/`](docs/architecture/):
 
 1. **Aegis Auth:** Multi-factor role-based developer access control.
 2. **Aether Gateway:** Edge API gateway with GraphQL federation.
@@ -255,31 +256,34 @@ CodeShield features 43 modular enterprise domains located in [`src/enterprise/`]
 16. **Hyperion Metrics:** Real-time telemetry aggregator with Prometheus exporter.
 17. **Kestrel Egress:** Outbound network egress policy and SSRF/CIDR sinkhole firewall.
 18. **Kronos Scheduler:** Deterministic task scheduling for background verification.
-19. **Matrix RateLimit:** Token-bucket rate limiter preventing agent command flooding.
-20. **Nebula Storage:** Decentralized immutable object storage layer for sandboxed data.
-21. **Nexus Router:** Dynamic policy routing engine for multi-agent clusters.
-22. **Oblivion Vault:** Zero-knowledge secret shielding and ephemeral memory scrubbing.
-23. **Omni Indexer:** High-throughput codebase token indexer.
-24. **Optics Telemetry:** Distributed tracing and OpenTelemetry span exporter.
-25. **Oracle Engine:** Deterministic rule evaluation engine.
-26. **Phoenix Recovery:** Transactional filesystem snapshot and rollback engine.
-27. **Plasma Compiler:** JIT byte-code caching for accelerated AST parsing.
-28. **Polaris Tracer:** Low-overhead syscall auditing and ring-buffer telemetry.
-29. **Pulsar Queue:** Zero-latency event streaming bus for asynchronous tasks.
-30. **Quantum AST:** High-performance Tree-Sitter syntax tree extraction engine.
-31. **Quota Governor:** Deterministic per-agent token-bucket execution rate limiter.
-32. **Sentinel AI:** Anomaly detection engine flagging outlier command behaviors.
-33. **Siren Telemetry:** Sliding-window threat correlation and automated lockdown engine.
-34. **Solaris Engine:** Distributed consensus and node tracing engine.
-35. **Spectre Scanner:** Dynamic AST-level prompt-injection payload scanner.
-36. **Talon Guard:** Dependency supply-chain audit and typosquatting detector.
-37. **Titan Sandbox:** Isolated execution harness with memory and CPU cgroups.
-38. **Valkyrie Recovery:** Automated rollback engine reversing unauthorized filesystem mutations.
-39. **Vanguard Network:** Deep packet inspection for outbound network calls.
-40. **Vault Lease:** Time-boxed JIT ephemeral privilege elevation and revocation manager.
-41. **Veritas Provenance:** SLSA-style artifact digest attestation and tamper detection.
-42. **Vortex Sandbox:** WebAssembly deterministic execution engine with gas metering.
-43. **Warden RBAC:** Least-privilege agent capability scoping and path traversal firewall.
+19. **Lynx AST Policy:** Structural Python AST sink and unsafe construct analyzer.
+20. **Matrix RateLimit:** Token-bucket rate limiter preventing agent command flooding.
+21. **Meridian Clock:** Monotonic clock-skew and ticket anti-rollback validator.
+22. **Mirage Sandbox:** Virtual write-staging overlay and blast-radius preview engine.
+23. **Nebula Storage:** Decentralized immutable object storage layer for sandboxed data.
+24. **Nexus Router:** Dynamic policy routing engine for multi-agent clusters.
+25. **Oblivion Vault:** Zero-knowledge secret shielding and ephemeral memory scrubbing.
+26. **Omni Indexer:** High-throughput codebase token indexer.
+27. **Optics Telemetry:** Distributed tracing and OpenTelemetry span exporter.
+28. **Oracle Engine:** Deterministic rule evaluation engine.
+29. **Phoenix Recovery:** Transactional filesystem snapshot and rollback engine.
+30. **Plasma Compiler:** JIT byte-code caching for accelerated AST parsing.
+31. **Polaris Tracer:** Low-overhead syscall auditing and ring-buffer telemetry.
+32. **Pulsar Queue:** Zero-latency event streaming bus for asynchronous tasks.
+33. **Quantum AST:** High-performance Tree-Sitter syntax tree extraction engine.
+34. **Quota Governor:** Deterministic per-agent token-bucket execution rate limiter.
+35. **Sentinel AI:** Anomaly detection engine flagging outlier command behaviors.
+36. **Siren Telemetry:** Sliding-window threat correlation and automated lockdown engine.
+37. **Solaris Engine:** Distributed consensus and node tracing engine.
+38. **Spectre Scanner:** Dynamic AST-level prompt-injection payload scanner.
+39. **Talon Guard:** Dependency supply-chain audit and typosquatting detector.
+40. **Titan Sandbox:** Isolated execution harness with memory and CPU cgroups.
+41. **Valkyrie Recovery:** Automated rollback engine reversing unauthorized filesystem mutations.
+42. **Vanguard Network:** Deep packet inspection for outbound network calls.
+43. **Vault Lease:** Time-boxed JIT ephemeral privilege elevation and revocation manager.
+44. **Veritas Provenance:** SLSA-style artifact digest attestation and tamper detection.
+45. **Vortex Sandbox:** WebAssembly deterministic execution engine with gas metering.
+46. **Warden RBAC:** Least-privilege agent capability scoping and path traversal firewall.
 
 ---
 
@@ -311,7 +315,7 @@ CodeShield features 43 modular enterprise domains located in [`src/enterprise/`]
    ```bash
    python -m pytest tests/
    ```
-   *(All 91 unit and end-to-end integration tests across Enterprise Domains, Policy Gate, Pipeline, MCP, and FastAPI pass).*
+   *(All 105 unit and end-to-end integration tests across Enterprise Domains, Policy Gate, Pipeline, MCP, and FastAPI pass).*
 
 4. **Launch Live Demo:**
    ```bash
