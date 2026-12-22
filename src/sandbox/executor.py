@@ -84,6 +84,8 @@ class SandboxExecutor:
             env.pop(key, None)
         env["CODESHIELD_SANDBOX"] = "PROCESS_JAIL"
         env["PYTHONPATH"] = "."
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["GCM_INTERACTIVE"] = "never"
         return env
 
     def _fallback_execute(self, intent: IntentAction) -> Tuple[bool, str]:

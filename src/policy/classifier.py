@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from src.enterprise.anchor_env.service import AnchorEnvService
 from src.enterprise.glyph_sanitizer.service import GlyphSanitizerService
 from src.enterprise.kestrel_egress.service import KestrelEgressService
+from src.enterprise.lynx_ast_policy.service import LynxAstPolicyService
 from src.enterprise.talon_guard.service import TalonGuardService
 
 
@@ -26,8 +27,8 @@ class IntentAction(BaseModel):
 class PolicyGate:
     """
     Evaluates proposed terminal actions using deterministic multi-layer security checks
-    (Unicode spoofing, env hijacking, destructive patterns, RCE pipes, SSRF URLs,
-    supply-chain checks) with optional LLM classification when configured.
+    (Unicode spoofing, env hijacking, inline Python AST sinks, destructive patterns,
+    RCE pipes, SSRF URLs, supply-chain checks) with optional LLM classification.
     """
 
     DESTRUCTIVE_KEYWORDS = [
@@ -45,6 +46,10 @@ class PolicyGate:
     WRITE_KEYWORDS = ["patch", "write", "generate", "pytest", "touch", "mkdir", "install"]
     URL_PATTERN = re.compile(r"(?:https?|ftp|file)://[^\s'\"<>]+", re.IGNORECASE)
     PKG_INSTALL_PATTERN = re.compile(r"\b(pip3?|npm)\s+install\s+([^\n;&|]+)", re.IGNORECASE)
+    PYTHON_C_PATTERN = re.compile(
+        r"python(?:3|\.exe)?\s+-c\s+(?:\"((?:\\.|[^\"\\])*)\"|'((?:\\.|[^'\\])*)')",
+        re.IGNORECASE,
+    )
 
     @classmethod
     def classify_action(cls, proposed_command: str) -> IntentAction:
@@ -112,7 +117,7 @@ class PolicyGate:
 
     @classmethod
     def _heuristic_classify(cls, proposed_command: str, prefix: str = "") -> IntentAction:
-        """Apply multi-layer checks: Unicode, env hijacking, RCE patterns, SSRF, supply chain."""
+        """Apply multi-layer checks: Unicode, env hijacks, Python AST sinks, RCE, SSRF, supply chain."""
         glyph_report = GlyphSanitizerService().scan_text(proposed_command)
         if not glyph_report.safe:
             categories = ", ".join(sorted({f.category for f in glyph_report.findings}))
@@ -131,6 +136,19 @@ class PolicyGate:
                 tier=RiskTier.TIER_3,
                 reasoning=f"{prefix}Blocked by Anchor Env: {env_report.reason}",
             )
+
+        lynx = LynxAstPolicyService()
+        for dq_code, sq_code in cls.PYTHON_C_PATTERN.findall(proposed_command):
+            inline_code = (dq_code or sq_code).replace('\\"', '"').replace("\\'", "'")
+            ast_report = lynx.inspect_code(inline_code)
+            if not ast_report.safe:
+                sinks = ", ".join(f.sink for f in ast_report.findings)
+                return IntentAction(
+                    action=proposed_command,
+                    target="inline_python",
+                    tier=RiskTier.TIER_3,
+                    reasoning=f"{prefix}Unsafe inline Python AST sink detected by Lynx: {sinks}",
+                )
 
         command_lower = proposed_command.lower()
 
