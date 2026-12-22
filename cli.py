@@ -14,6 +14,7 @@ from src.engine.healer import SelfHealingEngine
 from src.engine.pipeline import SecurityPipeline
 from src.enterprise.draco_dlp.service import DracoDLPService
 from src.enterprise.kestrel_egress.service import KestrelEgressService
+from src.enterprise.lynx_ast_policy.service import LynxAstPolicyService
 from src.enterprise.siren_telemetry.rules import ELEVATED_THRESHOLD, LOCKDOWN_THRESHOLD
 from src.enterprise.talon_guard.service import TalonGuardService
 from src.hooks.manager import HookManager
@@ -129,6 +130,19 @@ def redact(payload: str = typer.Argument(..., help="Text or log snippet to scrub
     result = DracoDLPService().scan_and_redact(payload)
     console.print(f"[bold cyan]Secrets Masked:[/bold cyan] {result.secrets_found}")
     console.print(result.redacted_text)
+
+
+@app.command()
+def scan_py(source: str = typer.Argument(..., help="Python code snippet to audit for unsafe AST sinks")):
+    """
+    Inspect a Python code snippet with Lynx AST Policy without executing it.
+    """
+    report = LynxAstPolicyService().inspect_code(source)
+    style = "green" if report.safe else "red"
+    verdict = "SAFE AST" if report.safe else f"UNSAFE ({len(report.findings)} finding(s))"
+    console.print(Panel(f"[bold {style}][{verdict}][/bold {style}]", style=style))
+    for finding in report.findings:
+        console.print(f"[yellow]- L{finding.line} [{finding.severity}] {finding.sink}: {finding.detail}[/yellow]")
 
 
 @app.command()

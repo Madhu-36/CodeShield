@@ -11,6 +11,7 @@ from src.engine.healer import SelfHealingEngine
 from src.engine.pipeline import SecurityPipeline
 from src.enterprise.draco_dlp.service import DracoDLPService
 from src.enterprise.glyph_sanitizer.service import GlyphSanitizerService
+from src.enterprise.lynx_ast_policy.service import LynxAstPolicyService
 from src.enterprise.spectre_scanner.service import SpectreScannerService
 from src.server.console_ui import CONSOLE_HTML
 from src.slicer.ast_parser import CodeSlicer
@@ -26,6 +27,7 @@ bridge = IQOOPhoneBridge()
 pipeline = SecurityPipeline()
 spectre = SpectreScannerService()
 glyph = GlyphSanitizerService()
+lynx = LynxAstPolicyService()
 dlp = DracoDLPService()
 
 
@@ -90,6 +92,12 @@ async def evaluate_action(payload: CommandEvaluationRequest):
 async def heal_action(payload: CommandEvaluationRequest):
     """Generate an autonomous non-destructive rewrite for a risky command."""
     return SelfHealingEngine.heal_action(payload.command)
+
+
+@app.post("/api/ast-audit")
+async def ast_audit_code(payload: CommandEvaluationRequest):
+    """Analyze a Python code snippet structurally with Lynx AST Policy."""
+    return lynx.inspect_code(payload.command).model_dump()
 
 
 @app.get("/api/audit")

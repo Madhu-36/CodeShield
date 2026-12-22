@@ -106,7 +106,7 @@ def test_fastapi_gateway_endpoints(tmp_path, monkeypatch):
 
     status_resp = client.get("/api/status")
     assert status_resp.status_code == 200
-    assert status_resp.json()["enterprise_domains"] == 43
+    assert status_resp.json()["enterprise_domains"] == 46
 
     eval_resp = client.post("/api/evaluate", json={"command": "rm -rf .git"})
     assert eval_resp.status_code == 200
@@ -156,3 +156,28 @@ def test_policy_and_pipeline_anchor_env_entropy_and_quota(tmp_path, monkeypatch)
     second = limited_pipeline.process("echo second", execute_command=True, agent_id="loop-agent")
     assert second.quota_throttled is True
     assert second.execution_success is False
+def test_policy_gate_catches_inline_python_c_ast_sinks(tmp_path, monkeypatch):
+    monkeypatch.setattr(MerkleAuditLedger, "LEDGER_FILE", str(tmp_path / "ast_ledger.jsonl"))
+    unsafe_exec = PolicyGate.classify_action('python -c "import os; os.system(\'whoami\')"')
+    unsafe_shell = PolicyGate.classify_action("python3 -c \"import subprocess; subprocess.run('id', shell=True)\"")
+    safe_help = PolicyGate.classify_action('python -c "print(1 + 2)"')
+
+    assert unsafe_exec.tier == RiskTier.TIER_3
+    assert "Lynx" in unsafe_exec.reasoning
+    assert unsafe_shell.tier == RiskTier.TIER_3
+    assert safe_help.tier == RiskTier.TIER_1
+
+
+def test_fastapi_ast_audit_endpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(MerkleAuditLedger, "LEDGER_FILE", str(tmp_path / "ast_api_ledger.jsonl"))
+    monkeypatch.setattr(webhook_mod, "pipeline", SecurityPipeline())
+    client = TestClient(webhook_mod.app)
+
+    bad = client.post("/api/ast-audit", json={"command": "eval('2+2')"})
+    assert bad.status_code == 200
+    assert bad.json()["safe"] is False
+    assert bad.json()["findings"][0]["sink"] == "eval"
+
+    good = client.post("/api/ast-audit", json={"command": "x = 2 + 2"})
+    assert good.status_code == 200
+    assert good.json()["safe"] is True
