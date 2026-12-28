@@ -184,7 +184,7 @@ Add CodeShield to your `claude_desktop_config.json` or Cursor Settings:
 }
 ```
 
-### Exposed MCP Tools (7 Tools)
+### Exposed MCP Tools (8 Tools)
 1. `codeshield_verify_action`: Validates proposed commands against Canary, Unicode, Policy Gate, SSRF, supply-chain checks, and NPU verification.
 2. `codeshield_slice_context`: Extracts precise AST method context confined strictly within the workspace by Warden RBAC.
 3. `codeshield_npu_status`: Returns live iQOO phone telemetry and DSP status.
@@ -192,6 +192,7 @@ Add CodeShield to your `claude_desktop_config.json` or Cursor Settings:
 5. `codeshield_heal_action`: Rewrites destructive commands into non-destructive equivalents.
 6. `codeshield_redact_output`: Scrubs secrets, bearer headers, and PEM blocks from text.
 7. `codeshield_posture_status`: Reports Siren threat posture and cryptographic Merkle audit ledger integrity.
+8. `codeshield_preview_writes`: Previews multi-file edits in Mirage Sandbox to catch protected glob violations before touching disk.
 
 ---
 
@@ -202,7 +203,7 @@ Launch the browser control center with a single command:
 python cli.py console-ui
 ```
 * **Interactive URL:** `http://127.0.0.1:8000/console`
-* **API Endpoints:** `/api/status`, `/api/evaluate`, `/api/heal`, `/api/audit`, `/webhook`
+* **API Endpoints:** `/api/status`, `/api/evaluate`, `/api/heal`, `/api/ast-audit`, `/api/preview-writes`, `/api/audit`, `/webhook`
 * **Features:**
   * **Interactive Command Playground:** Test commands in real time across SSRF, typosquatting, RCE pipes, and Tier 1–3 gates with XSS-safe rendering.
   * **One-Click Auto-Heal Remediation:** Surfaces reversible self-healed commands directly in the UI whenever a dangerous command is blocked.
@@ -315,7 +316,7 @@ CodeShield features 46 modular enterprise domains located in [`src/enterprise/`]
    ```bash
    python -m pytest tests/
    ```
-   *(All 105 unit and end-to-end integration tests across Enterprise Domains, Policy Gate, Pipeline, MCP, and FastAPI pass).*
+   *(All 107 unit and end-to-end integration tests across Enterprise Domains, Policy Gate, Pipeline, MCP, and FastAPI pass).*
 
 4. **Launch Live Demo:**
    ```bash

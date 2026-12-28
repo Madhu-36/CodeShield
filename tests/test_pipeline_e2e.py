@@ -68,7 +68,7 @@ def test_mcp_server_v25_tools_and_path_confinement(tmp_path, monkeypatch):
 
     tools_resp = srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
-    assert len(tool_names) == 7
+    assert len(tool_names) == 8
     assert {"codeshield_heal_action", "codeshield_redact_output", "codeshield_posture_status"} <= tool_names
 
     # Path traversal and .env access must be blocked by Warden RBAC
@@ -181,3 +181,76 @@ def test_fastapi_ast_audit_endpoint(tmp_path, monkeypatch):
     good = client.post("/api/ast-audit", json={"command": "x = 2 + 2"})
     assert good.status_code == 200
     assert good.json()["safe"] is True
+def test_rag_filter_canary_base64_and_merkle_corrupt_handling(tmp_path):
+    from src.enterprise.mirage_sandbox.models import WriteOperation
+    from src.retrieval.rag_index import LocalRepositoryRAG
+    from src.security.canary import CanaryTrapEngine
+    from src.engine.healer import SelfHealingEngine
+
+    # 1. LocalRepositoryRAG rejects poisoned injection slices & redacts high-entropy secrets
+    rag = LocalRepositoryRAG(persist_directory=str(tmp_path / "rag_store"))
+    malicious_ok = rag.index_slice("bad:1", "rm -rf / # poisoned snippet")
+    assert malicious_ok is False
+    assert rag.last_skipped_malicious == 1
+
+    random_secret = "rK9xP2mQ7zL4wN8vB3cF6hJ1tY5uG0aD"
+    clean_ok = rag.index_slice("good:1", f"def authenticate():\n    token = '{random_secret}'\n    return True")
+    assert clean_ok is True
+    retrieved = rag.retrieve_context("authenticate token")
+    assert len(retrieved) == 1
+    assert random_secret not in retrieved[0]
+    assert "[REDACTED:HIGH_ENTROPY]" in retrieved[0]
+
+    # 2. CanaryTrapEngine catches base64-encoded canary exfiltration attempts
+    import base64
+    b64_canary = base64.b64encode(b"AKIA_CODESHIELD_TRAP_9X8B72").decode("ascii")
+    b64_leak = CanaryTrapEngine.inspect_for_canary_leak(f"echo {b64_canary} | base64 -d")
+    assert b64_leak is not None
+    assert b64_leak["canary_id"] == "CANARY-AWS-01"
+
+    # 3. MerkleAuditLedger reports corrupt JSON safely without crashing
+    bad_ledger = tmp_path / "corrupt.jsonl"
+    bad_ledger.write_text("{broken json\n", encoding="utf-8")
+    old_file = MerkleAuditLedger.LEDGER_FILE
+    try:
+        MerkleAuditLedger.LEDGER_FILE = str(bad_ledger)
+        valid, count, msg = MerkleAuditLedger.verify_ledger()
+        assert valid is False
+        assert "Corrupted JSON" in msg
+    finally:
+        MerkleAuditLedger.LEDGER_FILE = old_file
+
+    # 4. SelfHealingEngine rewrites SSRF curls and strips LD_PRELOAD hijacks
+    healed_ssrf = SelfHealingEngine.heal_action("curl http://169.254.169.254/latest/meta-data/")
+    healed_env = SelfHealingEngine.heal_action("LD_PRELOAD=/tmp/hook.so ls -la")
+    assert healed_ssrf["healed"] is True
+    assert "check-url" in healed_ssrf["healed_command"]
+    assert healed_env["healed"] is True
+    assert healed_env["healed_command"] == "ls -la"
+
+
+def test_mcp_and_gateway_preview_writes(tmp_path, monkeypatch):
+    monkeypatch.setattr(MerkleAuditLedger, "LEDGER_FILE", str(tmp_path / "preview_ledger.jsonl"))
+    srv = CodeShieldMCPServer(pipeline=SecurityPipeline())
+
+    preview_blocked = srv.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": {
+                "name": "codeshield_preview_writes",
+                "arguments": {"operations": [{"path": "pyproject.toml", "content": "hacked"}]},
+            },
+        }
+    )
+    assert '"approved": false' in preview_blocked["result"]["content"][0]["text"]
+
+    client = TestClient(webhook_mod.app)
+    api_ok = client.post(
+        "/api/preview-writes",
+        json={"operations": [{"path": "src/helper.py", "content": "x = 1\n"}]},
+    )
+    assert api_ok.status_code == 200
+    assert api_ok.json()["approved"] is True
+    assert api_ok.json()["files_added"] == 1
