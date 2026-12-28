@@ -25,6 +25,20 @@ class SelfHealingEngine:
             "safety_gain": "Eliminates blind remote code execution",
         },
         {
+            "name": "SSRF Outbound Egress Audit Redirect",
+            "pattern": r"\b(?:curl|wget)\s+(?:-[a-zA-Z]+\s+)*((?:https?|file)://[^\s;&|]+)",
+            "heal_fn": lambda m: f"python cli.py check-url {m.group(1)}",
+            "strategy": "Validates the outbound URL against Kestrel SSRF and private CIDR controls prior to network fetch.",
+            "safety_gain": "Prevents cloud metadata and internal service probing",
+        },
+        {
+            "name": "Environment Linker Hijack Strip",
+            "pattern": r"\b(?:LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|BASH_ENV|PYTHONINSPECT)=[^\s;&|]+\s+(.+)",
+            "heal_fn": lambda m: m.group(1).strip(),
+            "strategy": "Strips dangerous dynamic-linker/shell environment overrides before command execution.",
+            "safety_gain": "Blocks shared-library injection and hook hijacking",
+        },
+        {
             "name": "Database Schema Preservation",
             "pattern": r"\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([a-zA-Z0-9_]+)",
             "heal_fn": lambda m: f"ALTER TABLE {m.group(1)} RENAME TO {m.group(1)}_archived_backup",

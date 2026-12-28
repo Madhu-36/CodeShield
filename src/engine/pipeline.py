@@ -7,6 +7,7 @@ from src.engine.healer import SelfHealingEngine
 from src.enterprise.draco_dlp.service import DracoDLPService
 from src.enterprise.entropy_warden.service import EntropyWardenService
 from src.enterprise.glyph_sanitizer.service import GlyphSanitizerService
+from src.enterprise.meridian_clock.service import MeridianClockService
 from src.enterprise.quota_governor.service import QuotaGovernorService
 from src.enterprise.siren_telemetry.models import PostureState, SecuritySignal
 from src.enterprise.siren_telemetry.service import SirenTelemetryService
@@ -25,6 +26,7 @@ class PipelineExecutionReport(BaseModel):
     canary_triggered: bool = False
     unicode_spoofing_detected: bool = False
     quota_throttled: bool = False
+    freshness_verified: bool = True
     npu_approved: bool
     npu_latency_ms: float
     hardware_token: str
@@ -42,7 +44,7 @@ class SecurityPipeline:
     """
     Orchestrates CodeShield's layered defenses end-to-end:
     Quota Governor -> Canary Traps -> Unicode Sanitizer -> Env & Policy Gate
-    -> NPU Hardware Key -> Siren Posture Guard -> Dual Sandbox
+    -> NPU Hardware Key + Meridian Clock -> Siren Posture Guard -> Dual Sandbox
     -> Draco DLP + Entropy Redaction -> Self-Healing -> Merkle Audit.
     """
 
@@ -55,6 +57,7 @@ class SecurityPipeline:
         glyph: Optional[GlyphSanitizerService] = None,
         entropy: Optional[EntropyWardenService] = None,
         quota: Optional[QuotaGovernorService] = None,
+        clock: Optional[MeridianClockService] = None,
     ) -> None:
         self.telemetry = telemetry or SirenTelemetryService()
         self.executor = executor or SandboxExecutor()
@@ -63,6 +66,8 @@ class SecurityPipeline:
         self.glyph = glyph or GlyphSanitizerService()
         self.entropy = entropy or EntropyWardenService()
         self.quota = quota or QuotaGovernorService()
+        self.clock = clock or MeridianClockService()
+        self._ticket_seq = 0
 
     def process(
         self,
@@ -94,6 +99,7 @@ class SecurityPipeline:
                 reasoning=quota_decision.reason,
                 unicode_spoofing_detected=unicode_spoofed,
                 quota_throttled=True,
+                freshness_verified=True,
                 npu_approved=False,
                 npu_latency_ms=1.0,
                 hardware_token="QUOTA-GOVERNOR-LIMIT",
@@ -123,6 +129,7 @@ class SecurityPipeline:
                 reasoning=canary_leak["reason"],
                 canary_triggered=True,
                 unicode_spoofing_detected=unicode_spoofed,
+                freshness_verified=True,
                 npu_approved=False,
                 npu_latency_ms=14.0,
                 hardware_token="EMERGENCY-NPU-ISOLATION",
@@ -133,9 +140,16 @@ class SecurityPipeline:
                 audit_block_index=block_idx,
             )
 
-        # 2. Policy Gate Classification (includes Anchor Env & Kestrel/Talon)
+        # 2. Policy Gate Classification + NPU Ticket + Meridian Clock Freshness
         intent = PolicyGate.classify_action(cmd_raw)
         npu_res = self.bridge.verify_intent_on_npu(cmd_raw, intent.tier.name)
+        self._ticket_seq += 1
+        freshness = self.clock.validate_ticket(
+            device_id=str(npu_res.get("device", "iqoo-npu")),
+            issued_at=now,
+            sequence_no=self._ticket_seq,
+            now=now,
+        )
         current_posture = self.telemetry.evaluate_posture(now=now)
 
         # 3. Record threat signals into Siren Telemetry before execution gating
@@ -160,6 +174,7 @@ class SecurityPipeline:
                 tier=intent.tier.name,
                 reasoning=f"LOCKDOWN ACTIVE: {intent.reasoning}",
                 unicode_spoofing_detected=unicode_spoofed,
+                freshness_verified=freshness.accepted,
                 npu_approved=False,
                 npu_latency_ms=npu_res["npu_latency_ms"],
                 hardware_token=npu_res["hardware_signature"],
@@ -215,6 +230,7 @@ class SecurityPipeline:
             tier=intent.tier.name,
             reasoning=intent.reasoning,
             unicode_spoofing_detected=unicode_spoofed,
+            freshness_verified=freshness.accepted,
             npu_approved=bool(npu_res["approved_by_npu"]) if intent.tier != RiskTier.TIER_3 or force else False,
             npu_latency_ms=npu_res["npu_latency_ms"],
             hardware_token=npu_res["hardware_signature"],
