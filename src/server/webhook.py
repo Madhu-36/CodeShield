@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
+from typing import List
 from pydantic import BaseModel
 from src.audit.merkle_ledger import MerkleAuditLedger
 from src.bridge.phone_bridge import IQOOPhoneBridge
@@ -12,6 +13,8 @@ from src.engine.pipeline import SecurityPipeline
 from src.enterprise.draco_dlp.service import DracoDLPService
 from src.enterprise.glyph_sanitizer.service import GlyphSanitizerService
 from src.enterprise.lynx_ast_policy.service import LynxAstPolicyService
+from src.enterprise.mirage_sandbox.models import WriteOperation
+from src.enterprise.mirage_sandbox.service import MirageSandboxService
 from src.enterprise.spectre_scanner.service import SpectreScannerService
 from src.server.console_ui import CONSOLE_HTML
 from src.slicer.ast_parser import CodeSlicer
@@ -28,12 +31,17 @@ pipeline = SecurityPipeline()
 spectre = SpectreScannerService()
 glyph = GlyphSanitizerService()
 lynx = LynxAstPolicyService()
+mirage = MirageSandboxService()
 dlp = DracoDLPService()
 
 
 class CommandEvaluationRequest(BaseModel):
     command: str
     force: bool = False
+
+
+class WriteBatchPreviewRequest(BaseModel):
+    operations: List[WriteOperation]
 
 
 @app.get("/console", response_class=HTMLResponse)
@@ -98,6 +106,12 @@ async def heal_action(payload: CommandEvaluationRequest):
 async def ast_audit_code(payload: CommandEvaluationRequest):
     """Analyze a Python code snippet structurally with Lynx AST Policy."""
     return lynx.inspect_code(payload.command).model_dump()
+
+
+@app.post("/api/preview-writes")
+async def preview_write_batch(payload: WriteBatchPreviewRequest):
+    """Stage proposed file mutations through Mirage Sandbox virtual overlay checks."""
+    return mirage.preview_batch(payload.operations).model_dump()
 
 
 @app.get("/api/audit")

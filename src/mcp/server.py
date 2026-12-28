@@ -1,12 +1,14 @@
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from src.audit.merkle_ledger import MerkleAuditLedger
 from src.bridge.phone_bridge import IQOOPhoneBridge
 from src.engine.healer import SelfHealingEngine
 from src.engine.pipeline import SecurityPipeline
 from src.enterprise.draco_dlp.service import DracoDLPService
+from src.enterprise.mirage_sandbox.models import WriteOperation
+from src.enterprise.mirage_sandbox.service import MirageSandboxService
 from src.enterprise.warden_rbac.models import RolePolicy
 from src.enterprise.warden_rbac.service import WardenRBACService
 from src.slicer.ast_parser import CodeSlicer
@@ -16,7 +18,7 @@ class CodeShieldMCPServer:
     """
     Model Context Protocol (MCP) Server v2.5 for CodeShield.
     Exposes zero-trust verification, path-confined AST slicing, autonomous self-healing,
-    DLP output redaction, and Siren posture telemetry over JSON-RPC 2.0 stdio.
+    DLP output redaction, virtual write-staging previews, and Siren posture telemetry.
     """
 
     TOOLS = [
@@ -104,6 +106,29 @@ class CodeShieldMCPServer:
             "description": "Returns current Siren threat posture (NOMINAL/ELEVATED/LOCKDOWN) and Merkle audit ledger integrity summary.",
             "inputSchema": {"type": "object", "properties": {}},
         },
+        {
+            "name": "codeshield_preview_writes",
+            "description": "Stages proposed file mutations in Mirage Sandbox to check protected globs and write blast radius before modifying disk.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "operations": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": {"type": "string"},
+                                "content": {"type": "string"},
+                                "previous_sha256": {"type": "string"},
+                            },
+                            "required": ["path", "content"],
+                        },
+                        "description": "Batch of proposed file writes to preview virtually.",
+                    }
+                },
+                "required": ["operations"],
+            },
+        },
     ]
 
     def __init__(
@@ -115,6 +140,7 @@ class CodeShieldMCPServer:
         self.pipeline = pipeline or SecurityPipeline()
         self.rbac = WardenRBACService(RolePolicy(workspace_root=self.workspace_root))
         self.dlp = DracoDLPService()
+        self.mirage = MirageSandboxService()
         self.slicer = CodeSlicer()
 
     def handle_request(self, request: Dict[str, Any]) -> Dict[str, Any]:
@@ -170,6 +196,7 @@ class CodeShieldMCPServer:
                         "risk_tier": report.tier,
                         "reasoning": report.reasoning,
                         "npu_approved": report.npu_approved,
+                        "freshness_verified": report.freshness_verified,
                         "npu_latency_ms": report.npu_latency_ms,
                         "hardware_token": report.hardware_token,
                         "healed_command": report.healed_command,
@@ -257,6 +284,15 @@ class CodeShieldMCPServer:
                     indent=2,
                 ),
             )
+
+        if name == "codeshield_preview_writes":
+            raw_ops: List[dict] = args.get("operations", [])
+            try:
+                ops = [WriteOperation(**op) for op in raw_ops]
+                preview = self.mirage.preview_batch(ops)
+                return self._text_result(req_id, preview.model_dump_json(indent=2))
+            except Exception as exc:
+                return self._text_result(req_id, f"Invalid write preview payload: {exc}", is_error=True)
 
         return {
             "jsonrpc": "2.0",
