@@ -13,6 +13,7 @@ from src.engine.explainer import EvidenceEngine
 from src.engine.healer import SelfHealingEngine
 from src.engine.pipeline import SecurityPipeline
 from src.enterprise.draco_dlp.service import DracoDLPService
+from src.enterprise.halcyon_sbom.service import HalcyonSBOMService
 from src.enterprise.kestrel_egress.service import KestrelEgressService
 from src.enterprise.lynx_ast_policy.service import LynxAstPolicyService
 from src.enterprise.siren_telemetry.rules import ELEVATED_THRESHOLD, LOCKDOWN_THRESHOLD
@@ -143,6 +144,24 @@ def scan_py(source: str = typer.Argument(..., help="Python code snippet to audit
     console.print(Panel(f"[bold {style}][{verdict}][/bold {style}]", style=style))
     for finding in report.findings:
         console.print(f"[yellow]- L{finding.line} [{finding.severity}] {finding.sink}: {finding.detail}[/yellow]")
+
+
+@app.command()
+def sbom(manifest: str = typer.Option("pyproject.toml", "--manifest", "-m", help="Path to pyproject.toml manifest")):
+    """
+    Generate a deterministic SBOM and audit SPDX licenses with Halcyon SBOM.
+    """
+    report = HalcyonSBOMService().audit_pyproject(manifest)
+    style = "green" if report.compliant else "red"
+    verdict = "COMPLIANT" if report.compliant else "VIOLATIONS DETECTED"
+    console.print(Panel(f"[bold {style}][{verdict}] {report.manifest_source} ({report.total_components} packages)[/bold {style}]\nSHA-256: {report.bom_sha256}", style=style))
+    table = Table(box=box.SIMPLE)
+    table.add_column("Package", style="bold white")
+    table.add_column("Version Spec", style="cyan")
+    table.add_column("SPDX License", style="green")
+    for comp in report.components:
+        table.add_row(comp.name, comp.version_spec, comp.spdx_license)
+    console.print(table)
 
 
 @app.command()

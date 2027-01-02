@@ -12,6 +12,7 @@ from src.engine.healer import SelfHealingEngine
 from src.engine.pipeline import SecurityPipeline
 from src.enterprise.draco_dlp.service import DracoDLPService
 from src.enterprise.glyph_sanitizer.service import GlyphSanitizerService
+from src.enterprise.halcyon_sbom.service import HalcyonSBOMService
 from src.enterprise.lynx_ast_policy.service import LynxAstPolicyService
 from src.enterprise.mirage_sandbox.models import WriteOperation
 from src.enterprise.mirage_sandbox.service import MirageSandboxService
@@ -31,6 +32,7 @@ pipeline = SecurityPipeline()
 spectre = SpectreScannerService()
 glyph = GlyphSanitizerService()
 lynx = LynxAstPolicyService()
+sbom_service = HalcyonSBOMService()
 mirage = MirageSandboxService()
 dlp = DracoDLPService()
 
@@ -112,6 +114,18 @@ async def ast_audit_code(payload: CommandEvaluationRequest):
 async def preview_write_batch(payload: WriteBatchPreviewRequest):
     """Stage proposed file mutations through Mirage Sandbox virtual overlay checks."""
     return mirage.preview_batch(payload.operations).model_dump()
+
+
+@app.get("/api/sbom")
+async def get_project_sbom():
+    """Audit pyproject.toml dependencies with Halcyon SBOM for SPDX license compliance."""
+    return sbom_service.audit_pyproject("pyproject.toml").model_dump()
+
+
+@app.get("/api/locks")
+async def get_active_locks():
+    """Return active Obsidian Lock count for concurrent workspace mutations."""
+    return {"active_locks": pipeline.lock_manager.active_lock_count()}
 
 
 @app.get("/api/audit")

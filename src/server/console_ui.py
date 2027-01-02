@@ -25,7 +25,7 @@ CONSOLE_HTML = """<!DOCTYPE html>
         </h1>
         <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800 mono">v2.5 DEFENSE-IN-DEPTH</span>
       </div>
-      <p class="text-sm text-gray-400 mt-1">iQOO City Battles 2026 // 46 Enterprise Security Domains // Team Root Coders</p>
+      <p class="text-sm text-gray-400 mt-1">iQOO City Battles 2026 // 48 Enterprise Security Domains // Team Root Coders</p>
     </div>
 
     <!-- Live Status Pill -->
@@ -144,7 +144,7 @@ CONSOLE_HTML = """<!DOCTYPE html>
           </div>
           <div class="flex justify-between items-center py-1.5 border-b border-gray-800">
             <span class="text-gray-400">Active Guards</span>
-            <span class="text-emerald-400 font-semibold mono">46 Security Domains</span>
+            <span class="text-emerald-400 font-semibold mono">48 Security Domains</span>
           </div>
           <div class="flex justify-between items-center py-1.5 border-b border-gray-800">
             <span class="text-gray-400">Workstation Posture</span>
