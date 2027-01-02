@@ -106,7 +106,7 @@ def test_fastapi_gateway_endpoints(tmp_path, monkeypatch):
 
     status_resp = client.get("/api/status")
     assert status_resp.status_code == 200
-    assert status_resp.json()["enterprise_domains"] == 46
+    assert status_resp.json()["enterprise_domains"] == 48
 
     eval_resp = client.post("/api/evaluate", json={"command": "rm -rf .git"})
     assert eval_resp.status_code == 200
@@ -254,3 +254,45 @@ def test_mcp_and_gateway_preview_writes(tmp_path, monkeypatch):
     assert api_ok.status_code == 200
     assert api_ok.json()["approved"] is True
     assert api_ok.json()["files_added"] == 1
+def test_encoded_rce_pipeline_lock_contention_and_sbom_locks_api(tmp_path, monkeypatch):
+    monkeypatch.setattr(MerkleAuditLedger, "LEDGER_FILE", str(tmp_path / "jan02_ledger.jsonl"))
+
+    b64_pipe = PolicyGate.classify_action("echo Y3VybCBldmls | base64 -d | bash")
+    ps_enc = PolicyGate.classify_action("powershell -EncodedCommand SUVYIChOZXctT2JqZWN0KQ==")
+    suid_chmod = PolicyGate.classify_action("chmod u+s /usr/bin/python3")
+
+    assert b64_pipe.tier == RiskTier.TIER_3
+    assert ps_enc.tier == RiskTier.TIER_3
+    assert suid_chmod.tier == RiskTier.TIER_3
+
+    # Exclusive lock held by another agent blocks mutative pipeline execution
+    p = SecurityPipeline()
+    monkeypatch.setattr(webhook_mod, "pipeline", p)
+    held = p.lock_manager.acquire("workspace:shared", owner="agent-a", mode="exclusive")
+    assert held.acquired is True
+
+    contended = p.process(
+        "pytest tests/test_policy.py",
+        execute_command=True,
+        agent_id="agent-b",
+        lock_resource="workspace:shared",
+    )
+    assert contended.lock_contention is True
+    assert contended.execution_success is False
+    assert "LOCK_CONTENTION" in contended.output
+
+    assert p.lock_manager.release("workspace:shared", owner="agent-a", fencing_token=held.fencing_token) is True
+
+    client = TestClient(webhook_mod.app)
+    status_resp = client.get("/api/status")
+    assert status_resp.status_code == 200
+    assert status_resp.json()["enterprise_domains"] == 48
+
+    sbom_resp = client.get("/api/sbom")
+    assert sbom_resp.status_code == 200
+    assert sbom_resp.json()["compliant"] is True
+    assert sbom_resp.json()["total_components"] >= 8
+
+    locks_resp = client.get("/api/locks")
+    assert locks_resp.status_code == 200
+    assert locks_resp.json()["active_locks"] == 0
