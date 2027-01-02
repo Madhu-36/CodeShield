@@ -24,8 +24,15 @@ class _FallbackLocalStore:
     def count(self) -> int:
         return len(self._records)
 
-    def upsert(self, documents: List[str], metadatas: List[dict], ids: List[str]) -> None:
-        for doc, meta, doc_id in zip(documents, metadatas, ids):
+    def upsert(
+        self,
+        documents: List[str],
+        metadatas: Optional[List[dict]] = None,
+        ids: Optional[List[str]] = None,
+    ) -> None:
+        meta_list = metadatas if metadatas is not None else [{} for _ in documents]
+        id_list = ids if ids is not None else [str(i) for i in range(len(documents))]
+        for doc, meta, doc_id in zip(documents, meta_list, id_list):
             self._records[doc_id] = {"document": doc, "metadata": meta}
         self._store_path.parent.mkdir(parents=True, exist_ok=True)
         self._store_path.write_text(json.dumps(self._records, indent=2), encoding="utf-8")
@@ -94,11 +101,13 @@ class LocalRepositoryRAG:
         if safe_content is None:
             self.last_skipped_malicious += 1
             return False
-        self.collection.upsert(
-            documents=[safe_content],
-            metadatas=[metadata or {}],
-            ids=[slice_id],
-        )
+        upsert_kwargs: Dict[str, object] = {
+            "documents": [safe_content],
+            "ids": [slice_id],
+        }
+        if metadata:
+            upsert_kwargs["metadatas"] = [metadata]
+        self.collection.upsert(**upsert_kwargs)
         return True
 
     def retrieve_context(self, query: str, n_results: int = 3) -> List[str]:
