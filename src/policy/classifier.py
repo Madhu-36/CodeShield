@@ -28,7 +28,7 @@ class PolicyGate:
     """
     Evaluates proposed terminal actions using deterministic multi-layer security checks
     (Unicode spoofing, env hijacking, inline Python AST sinks, destructive patterns,
-    RCE pipes, SSRF URLs, supply-chain checks) with optional LLM classification.
+    encoded/piped RCE, SSRF URLs, supply-chain checks) with optional LLM classification.
     """
 
     DESTRUCTIVE_KEYWORDS = [
@@ -37,7 +37,9 @@ class PolicyGate:
     ]
     TIER_3_PATTERNS: List[Tuple[str, str]] = [
         (r"\b(curl|wget)\b[^|;&]*\|\s*(sh|bash|zsh|python|python3|powershell|pwsh)\b", "Remote script piped directly into shell interpreter"),
-        (r"\bchmod\s+777\b", "Overly permissive world-writable filesystem mode (chmod 777)"),
+        (r"\bbase64\b[^|;&]*(?:-d|--decode)[^|;&]*\|\s*(?:sh|bash|zsh|python3?|powershell|pwsh)\b", "Base64-decoded payload piped directly into shell interpreter"),
+        (r"\b(?:powershell|pwsh)(?:\.exe)?\s+[^\n]*-(?:enc|encodedcommand)\b", "Encoded PowerShell payload execution"),
+        (r"\bchmod\s+(?:777|u\+s|[0-7]*[467]77)\b", "Overly permissive or SUID filesystem mode change"),
         (r"\bdd\s+if=", "Raw block-level disk read/write invocation (dd)"),
         (r"/dev/tcp/|nc\s+.*-e\b", "Potential reverse-shell network channel"),
         (r":\(\)\s*\{\s*:\|:&\s*\};:", "Fork-bomb resource exhaustion signature"),
