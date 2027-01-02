@@ -8,6 +8,7 @@ from src.enterprise.draco_dlp.service import DracoDLPService
 from src.enterprise.entropy_warden.service import EntropyWardenService
 from src.enterprise.glyph_sanitizer.service import GlyphSanitizerService
 from src.enterprise.meridian_clock.service import MeridianClockService
+from src.enterprise.obsidian_lock.service import ObsidianLockService
 from src.enterprise.quota_governor.service import QuotaGovernorService
 from src.enterprise.siren_telemetry.models import PostureState, SecuritySignal
 from src.enterprise.siren_telemetry.service import SirenTelemetryService
@@ -26,6 +27,8 @@ class PipelineExecutionReport(BaseModel):
     canary_triggered: bool = False
     unicode_spoofing_detected: bool = False
     quota_throttled: bool = False
+    lock_contention: bool = False
+    lock_fencing_token: Optional[int] = None
     freshness_verified: bool = True
     npu_approved: bool
     npu_latency_ms: float
@@ -44,8 +47,8 @@ class SecurityPipeline:
     """
     Orchestrates CodeShield's layered defenses end-to-end:
     Quota Governor -> Canary Traps -> Unicode Sanitizer -> Env & Policy Gate
-    -> NPU Hardware Key + Meridian Clock -> Siren Posture Guard -> Dual Sandbox
-    -> Draco DLP + Entropy Redaction -> Self-Healing -> Merkle Audit.
+    -> NPU Hardware Key + Meridian Clock -> Siren Posture Guard -> Obsidian Lock
+    -> Dual Sandbox -> Draco DLP + Entropy Redaction -> Self-Healing -> Merkle Audit.
     """
 
     def __init__(
@@ -58,6 +61,7 @@ class SecurityPipeline:
         entropy: Optional[EntropyWardenService] = None,
         quota: Optional[QuotaGovernorService] = None,
         clock: Optional[MeridianClockService] = None,
+        lock_manager: Optional[ObsidianLockService] = None,
     ) -> None:
         self.telemetry = telemetry or SirenTelemetryService()
         self.executor = executor or SandboxExecutor()
@@ -67,6 +71,7 @@ class SecurityPipeline:
         self.entropy = entropy or EntropyWardenService()
         self.quota = quota or QuotaGovernorService()
         self.clock = clock or MeridianClockService()
+        self.lock_manager = lock_manager or ObsidianLockService()
         self._ticket_seq = 0
 
     def process(
@@ -76,6 +81,7 @@ class SecurityPipeline:
         execute_command: bool = True,
         record_audit: bool = True,
         agent_id: str = "default",
+        lock_resource: str = "workspace:default",
     ) -> PipelineExecutionReport:
         """
         Evaluate (and optionally execute) a proposed command across all active defense layers.
@@ -187,14 +193,46 @@ class SecurityPipeline:
                 audit_block_index=block_idx,
             )
 
-        # 4. Sandbox Execution (or dry verification)
+        # 4. Exclusive Execution Mutex Acquisition + Sandbox Execution
         require_approval = not force
-        if execute_command:
-            success, raw_output = self.executor.execute(intent, require_human_approval=require_approval)
-        else:
-            approved = intent.tier != RiskTier.TIER_3 or force
-            success = approved and bool(npu_res["approved_by_npu"] or force)
-            raw_output = "Dry-run classification complete." if success else f"BLOCKED: {intent.reasoning}"
+        needs_write_lock = execute_command and (
+            intent.tier == RiskTier.TIER_2 or (intent.tier == RiskTier.TIER_3 and force)
+        )
+        fencing_token: Optional[int] = None
+
+        if needs_write_lock:
+            lock_res = self.lock_manager.acquire(lock_resource, owner=agent_id, mode="exclusive", now=now)
+            if not lock_res.acquired:
+                block_idx = self._write_audit(cmd_raw, intent.tier.name, "LOCK_CONTENTION", npu_res["hardware_signature"], record_audit)
+                return PipelineExecutionReport(
+                    action=cmd_raw,
+                    sanitized_action=sanitized_cmd,
+                    tier=intent.tier.name,
+                    reasoning=lock_res.reason,
+                    unicode_spoofing_detected=unicode_spoofed,
+                    lock_contention=True,
+                    freshness_verified=freshness.accepted,
+                    npu_approved=False,
+                    npu_latency_ms=npu_res["npu_latency_ms"],
+                    hardware_token=npu_res["hardware_signature"],
+                    executed=False,
+                    execution_success=False,
+                    output=f"LOCK_CONTENTION: {lock_res.reason}",
+                    posture=current_posture,
+                    audit_block_index=block_idx,
+                )
+            fencing_token = lock_res.fencing_token
+
+        try:
+            if execute_command:
+                success, raw_output = self.executor.execute(intent, require_human_approval=require_approval)
+            else:
+                approved = intent.tier != RiskTier.TIER_3 or force
+                success = approved and bool(npu_res["approved_by_npu"] or force)
+                raw_output = "Dry-run classification complete." if success else f"BLOCKED: {intent.reasoning}"
+        finally:
+            if fencing_token is not None:
+                self.lock_manager.release(lock_resource, owner=agent_id, fencing_token=fencing_token)
 
         # 5. Layered Redaction: Prefixed DLP followed by Shannon Entropy Redaction
         dlp_res = self.dlp.scan_and_redact(raw_output)
@@ -230,6 +268,7 @@ class SecurityPipeline:
             tier=intent.tier.name,
             reasoning=intent.reasoning,
             unicode_spoofing_detected=unicode_spoofed,
+            lock_fencing_token=fencing_token,
             freshness_verified=freshness.accepted,
             npu_approved=bool(npu_res["approved_by_npu"]) if intent.tier != RiskTier.TIER_3 or force else False,
             npu_latency_ms=npu_res["npu_latency_ms"],
